@@ -7,6 +7,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import java.time.LocalDateTime;
@@ -14,6 +15,7 @@ import java.time.LocalDateTime;
 @RestControllerAdvice
 public class ErrorHandler {
 
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
     @ExceptionHandler({MethodArgumentNotValidException.class, MissingRequestHeaderException.class,
             ConstraintViolationException.class, MissingServletRequestParameterException.class,
             ValidationException.class})
@@ -21,6 +23,7 @@ public class ErrorHandler {
         return handleException(HttpStatus.BAD_REQUEST, e, request);
     }
 
+    @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
     @ExceptionHandler
     public ErrorResponse internalServerError(final Exception e, HttpServletRequest request) {
         return handleException(HttpStatus.INTERNAL_SERVER_ERROR, e, request);
