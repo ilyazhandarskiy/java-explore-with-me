@@ -12,5 +12,7 @@ public interface EventResponseService {
 
     List<EventShortDto> toShortDtos(List<Event> events);
 
+    List<EventShortDto> toShortDtosByViews(List<Event> events, int from, int size);
+
     List<EventFullDto> toFullDtos(List<Event> events);
 }

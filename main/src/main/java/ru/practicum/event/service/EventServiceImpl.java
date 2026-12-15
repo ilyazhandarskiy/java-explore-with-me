@@ -19,7 +19,7 @@ import ru.practicum.event.model.EventState;
 import ru.practicum.event.model.Location;
 import ru.practicum.event.repository.EventRepository;
 import ru.practicum.event.repository.EventSpecifications;
-import ru.practicum.event.util.OffsetPageRequest;
+import ru.practicum.util.OffsetPageRequest;
 import ru.practicum.exception.BadRequestException;
 import ru.practicum.exception.ConflictException;
 import ru.practicum.exception.NotFoundException;
@@ -27,11 +27,7 @@ import ru.practicum.user.model.User;
 import ru.practicum.user.repository.UserRepository;
 
 import java.time.LocalDateTime;
-import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 @Service
 @RequiredArgsConstructor
@@ -107,11 +103,9 @@ public class EventServiceImpl implements EventService {
 
         if (request.stateAction() != null) {
             switch (request.stateAction()) {
-                case SEND_TO_REVIEW ->
-                        event.setState(EventState.PENDING);
+                case SEND_TO_REVIEW -> event.setState(EventState.PENDING);
 
-                case CANCEL_REVIEW ->
-                        event.setState(EventState.CANCELED);
+                case CANCEL_REVIEW -> event.setState(EventState.CANCELED);
             }
         }
 
@@ -127,17 +121,16 @@ public class EventServiceImpl implements EventService {
         LocalDateTime now = LocalDateTime.now();
 
         LocalDateTime finalEventDate =
-                request.eventDate() != null
-                        ? request.eventDate()
-                        : event.getEventDate();
+                request.eventDate() != null ? request.eventDate() : event.getEventDate();
 
         AdminEventStateAction action = request.stateAction();
 
         boolean publishing = action == AdminEventStateAction.PUBLISH_EVENT;
 
         if (request.eventDate() != null || publishing) {
-            if (finalEventDate.isBefore(now.plusHours(1))) {
-                throw new BadRequestException("Событие должно начинаться не раньше чем через 1 час");
+            LocalDateTime publicationTime = event.getPublishedOn() != null ? event.getPublishedOn() : now;
+            if (finalEventDate.isBefore(publicationTime.plusHours(1))) {
+                throw new BadRequestException("Событие должно начинаться не раньше чем через час после публикации");
             }
         }
 
@@ -158,8 +151,7 @@ public class EventServiceImpl implements EventService {
                     event.setPublishedOn(now);
                 }
 
-                case REJECT_EVENT ->
-                        event.setState(EventState.CANCELED);
+                case REJECT_EVENT -> event.setState(EventState.CANCELED);
             }
         }
 
@@ -254,9 +246,13 @@ public class EventServiceImpl implements EventService {
                         rangeEnd
                 );
 
+        if (onlyAvailable) {
+            specification = specification.and(EventSpecifications.available());
+        }
+
         List<EventShortDto> result;
 
-        if (!onlyAvailable && sort != EventSort.VIEWS) {
+        if (sort != EventSort.VIEWS) {
             List<Event> events = eventRepository
                     .findAll(specification, pageable)
                     .getContent();
@@ -266,38 +262,7 @@ public class EventServiceImpl implements EventService {
             List<Event> events = eventRepository
                     .findAll(specification, dateSort);
 
-            List<EventShortDto> dtos =
-                    eventResponseService.toShortDtos(events);
-
-            Map<Long, Integer> limits = events.stream()
-                    .collect(Collectors.toMap(Event::getId, Event::getParticipantLimit));
-
-            Stream<EventShortDto> stream = dtos.stream();
-
-            if (onlyAvailable) {
-                stream = stream.filter(dto -> {
-                    int limit = limits.get(dto.getId());
-
-                    return limit == 0
-                            || dto.getConfirmedRequests() < limit;
-                });
-            }
-
-            if (sort == EventSort.VIEWS) {
-                Comparator<EventShortDto> byViews =
-                        Comparator.comparingLong(
-                                        EventShortDto::getViews
-                                ).reversed()
-                                .thenComparing(EventShortDto::getEventDate)
-                                .thenComparing(EventShortDto::getId);
-
-                stream = stream.sorted(byViews);
-            }
-
-            result = stream
-                    .skip(from)
-                    .limit(size)
-                    .toList();
+            result = eventResponseService.toShortDtosByViews(events, from, size);
         }
 
         recordPublicHit(request);

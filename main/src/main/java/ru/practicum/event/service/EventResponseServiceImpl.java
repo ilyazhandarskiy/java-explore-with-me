@@ -1,17 +1,21 @@
 package ru.practicum.event.service;
 
+import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
-import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.util.Assert;
 import ru.practicum.StatsClient;
 import ru.practicum.dto.ViewStatsDto;
 import ru.practicum.event.dto.EventFullDto;
 import ru.practicum.event.dto.EventShortDto;
 import ru.practicum.event.mapper.EventMapper;
 import ru.practicum.event.model.Event;
+import ru.practicum.request.model.RequestStatus;
+import ru.practicum.request.repository.ParticipationRequestRepository;
 
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,30 +30,52 @@ public class EventResponseServiceImpl implements EventResponseService {
 
     private final EventMapper eventMapper;
     private final StatsClient statsClient;
-    private final NamedParameterJdbcTemplate jdbcTemplate;
+    private final ParticipationRequestRepository requestRepository;
+
+    @Value("${event.stats-batch-size}")
+    private int statsBatchSize;
+
+    @Value("${event.request-count-batch-size}")
+    private int requestCountBatchSize;
+
+    @PostConstruct
+    void validateBatchSizes() {
+        Assert.isTrue(statsBatchSize > 0, "STATS_BATCH_SIZE должен быть больше нуля");
+        Assert.isTrue(requestCountBatchSize > 0, "REQUEST_COUNT_BATCH_SIZE должен быть больше нуля");
+    }
 
     @Override
     public EventFullDto toFullDto(Event event) {
-        List<Event> events = List.of(event);
-
-        Map<Long, Long> confirmed = getConfirmedRequests(events);
-        Map<Long, Long> views = getViews(events);
-
-        return eventMapper.toFullDto(
-                event,
-                confirmed.getOrDefault(event.getId(), 0L),
-                views.getOrDefault(event.getId(), 0L)
-        );
+        long confirmed = requestRepository.countByEvent_IdAndStatus(event.getId(), RequestStatus.CONFIRMED);
+        long views = getViews(List.of(event)).getOrDefault(event.getId(), 0L);
+        return eventMapper.toFullDto(event, confirmed, views);
     }
 
     @Override
     public List<EventShortDto> toShortDtos(List<Event> events) {
-        if (events.isEmpty()) {
+        return toShortDtos(events, getViews(events));
+    }
+
+    @Override
+    public List<EventShortDto> toShortDtosByViews(List<Event> events, int from, int size) {
+        if (from >= events.size()) {
             return List.of();
         }
 
-        Map<Long, Long> confirmed = getConfirmedRequests(events);
         Map<Long, Long> views = getViews(events);
+        List<Event> page = events.stream()
+                .sorted(Comparator.comparingLong((Event event) -> views.getOrDefault(event.getId(), 0L)).reversed()
+                        .thenComparing(Event::getEventDate)
+                        .thenComparing(Event::getId))
+                .skip(from)
+                .limit(size)
+                .toList();
+
+        return toShortDtos(page, views);
+    }
+
+    private List<EventShortDto> toShortDtos(List<Event> events, Map<Long, Long> views) {
+        Map<Long, Long> confirmed = getConfirmedRequests(events);
 
         return events.stream()
                 .map(event -> eventMapper.toShortDto(
@@ -65,26 +91,13 @@ public class EventResponseServiceImpl implements EventResponseService {
                 .map(Event::getId)
                 .toList();
 
-        String sql = """
-                SELECT event_id, COUNT(*) AS confirmed_count
-                FROM participation_requests
-                WHERE status = 'CONFIRMED'
-                  AND event_id IN (:ids)
-                GROUP BY event_id
-                """;
-
         Map<Long, Long> result = new HashMap<>();
 
-        jdbcTemplate.query(
-                sql,
-                new MapSqlParameterSource("ids", ids),
-                rs -> {
-                    result.put(
-                            rs.getLong("event_id"),
-                            rs.getLong("confirmed_count")
-                    );
-                }
-        );
+        for (int from = 0; from < ids.size(); from += requestCountBatchSize) {
+            int to = Math.min(from + requestCountBatchSize, ids.size());
+            requestRepository.countByEventIdsAndStatus(ids.subList(from, to), RequestStatus.CONFIRMED)
+                    .forEach(row -> result.put(row.eventId(), row.count()));
+        }
 
         return result;
     }
@@ -96,24 +109,19 @@ public class EventResponseServiceImpl implements EventResponseService {
                         Event::getId
                 ));
 
-        List<ViewStatsDto> stats = statsClient.getStats(
-                STATS_START,
-                LocalDateTime.now(),
-                List.copyOf(uriToId.keySet()),
-                true
-        );
-
+        List<String> uris = List.copyOf(uriToId.keySet());
+        LocalDateTime end = LocalDateTime.now();
         Map<Long, Long> views = new HashMap<>();
 
-        for (ViewStatsDto stat : stats) {
-            if (!APP_NAME.equals(stat.getApp())) {
-                continue;
-            }
+        for (int from = 0; from < uris.size(); from += statsBatchSize) {
+            int to = Math.min(from + statsBatchSize, uris.size());
+            List<ViewStatsDto> stats = statsClient.getStats(STATS_START, end, uris.subList(from, to), true);
 
-            Long eventId = uriToId.get(stat.getUri());
-
-            if (eventId != null) {
-                views.merge(eventId, stat.getHits(), Long::sum);
+            for (ViewStatsDto stat : stats) {
+                Long eventId = uriToId.get(stat.getUri());
+                if (eventId != null && APP_NAME.equals(stat.getApp())) {
+                    views.merge(eventId, stat.getHits(), Long::sum);
+                }
             }
         }
 

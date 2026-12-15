@@ -2,7 +2,6 @@ package ru.practicum.compilation.service;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -20,9 +19,9 @@ import ru.practicum.event.dto.EventShortDto;
 import ru.practicum.event.model.Event;
 import ru.practicum.event.repository.EventRepository;
 import ru.practicum.event.service.EventResponseService;
-import ru.practicum.exception.BadRequestException;
 import ru.practicum.exception.ConflictException;
 import ru.practicum.exception.NotFoundException;
+import ru.practicum.util.OffsetPageRequest;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -98,9 +97,7 @@ public class CompilationServiceImpl implements CompilationService {
 
     @Override
     public List<CompilationDto> getAll(Boolean pinned, int from, int size) {
-        validatePagination(from, size);
-
-        Pageable pageable = PageRequest.of(from / size, size, DEFAULT_SORT);
+        Pageable pageable = new OffsetPageRequest(from, size, DEFAULT_SORT);
         Page<Compilation> page = pinned == null
                 ? compilationRepository.findAll(pageable)
                 : compilationRepository.findAllByPinned(pinned, pageable);
@@ -108,10 +105,6 @@ public class CompilationServiceImpl implements CompilationService {
         return toDtoList(page.getContent());
     }
 
-    /**
-     * Собирает DTO для набора подборок, не допуская N+1:
-     * связки и события достаются пакетом на всю страницу.
-     */
     private List<CompilationDto> toDtoList(List<Compilation> compilations) {
         if (compilations.isEmpty()) {
             return List.of();
@@ -168,11 +161,6 @@ public class CompilationServiceImpl implements CompilationService {
                 .toList();
     }
 
-    /**
-     * Заменяет состав подборки. Сначала проверяет, что все события существуют,
-     * и только потом пишет связки — иначе на несуществующий id вернулся бы 409
-     * с текстом нарушения внешнего ключа вместо 404.
-     */
     private List<EventShortDto> replaceEvents(Long compilationId, Set<Long> eventIds) {
         if (eventIds == null || eventIds.isEmpty()) {
             return List.of();
@@ -196,15 +184,6 @@ public class CompilationServiceImpl implements CompilationService {
         compilationEventRepository.saveAll(links);
 
         return pickEvents(sortedIds, events);
-    }
-
-    private void validatePagination(int from, int size) {
-        if (from < 0) {
-            throw new BadRequestException("Параметр 'from' должен быть больше или равен 0");
-        }
-        if (size <= 0) {
-            throw new BadRequestException("Параметр 'size' должен быть больше 0");
-        }
     }
 
     private Compilation findCompilation(Long compilationId) {

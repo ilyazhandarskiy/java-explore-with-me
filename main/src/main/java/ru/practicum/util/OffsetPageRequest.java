@@ -1,4 +1,4 @@
-package ru.practicum.event.util;
+package ru.practicum.util;
 
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;

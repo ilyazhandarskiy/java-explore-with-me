@@ -64,7 +64,7 @@ public class ParticipationRequestServiceImpl implements ParticipationRequestServ
         User requester = userRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("Пользователь с ID " + userId + " не найден"));
 
-        Event event = eventRepository.findById(eventId)
+        Event event = eventRepository.findLockedById(eventId)
                 .orElseThrow(() -> new NotFoundException("Событие с ID " + eventId + " не найдено"));
 
         if (event.getInitiator().getId().equals(userId)) {
@@ -131,7 +131,7 @@ public class ParticipationRequestServiceImpl implements ParticipationRequestServ
             EventRequestStatusUpdateRequest updateRequest
     ) {
         Event event = eventRepository
-                .findByIdAndInitiator_Id(eventId, userId)
+                .findLockedByIdAndInitiator_Id(eventId, userId)
                 .orElseThrow(() -> new NotFoundException("Событие с ID " + eventId
                                 + " не найдено у пользователя с ID " + userId));
 

@@ -1,6 +1,5 @@
 package ru.practicum.exception;
 
-import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -14,55 +13,58 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 
 @RestControllerAdvice
 public class ErrorHandler {
 
+    private static final DateTimeFormatter TIMESTAMP_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
+    private static final String NOT_FOUND_REASON = "The required object was not found.";
+    private static final String CONFLICT_REASON = "Integrity constraint has been violated.";
+    private static final String BAD_REQUEST_REASON = "Incorrectly made request.";
+    private static final String FORBIDDEN_REASON = "Access is denied.";
+    public static final String INTERNAL_SERVER_ERROR_REASON = "Internal server error.";
+
     @ExceptionHandler(NotFoundException.class)
     @ResponseStatus(HttpStatus.NOT_FOUND)
-    public ErrorResponse handleNotFound(final Exception e, HttpServletRequest request) {
-        return handleException(HttpStatus.NOT_FOUND, e, request);
+    public ApiError handleNotFound(final Exception e) {
+        return createResponse(HttpStatus.NOT_FOUND, NOT_FOUND_REASON, e.getMessage());
     }
-
 
     @ExceptionHandler(ForbiddenException.class)
     @ResponseStatus(HttpStatus.FORBIDDEN)
-    public ErrorResponse forbidden(final Exception e, HttpServletRequest request) {
-        return handleException(HttpStatus.FORBIDDEN, e, request);
+    public ApiError forbidden(final Exception e) {
+        return createResponse(HttpStatus.FORBIDDEN, FORBIDDEN_REASON, e.getMessage());
     }
-
 
     @ExceptionHandler({DataIntegrityViolationException.class, ConflictException.class})
     @ResponseStatus(HttpStatus.CONFLICT)
-    public ErrorResponse conflict(final Exception e, HttpServletRequest request) {
-        return handleException(HttpStatus.CONFLICT, e, request);
+    public ApiError conflict(final Exception e) {
+        return createResponse(HttpStatus.CONFLICT, CONFLICT_REASON, e.getMessage());
     }
-
 
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     @ExceptionHandler({MethodArgumentNotValidException.class, MissingRequestHeaderException.class,
             ConstraintViolationException.class, MissingServletRequestParameterException.class,
             MethodArgumentTypeMismatchException.class, HttpMessageNotReadableException.class,
             BadRequestException.class})
-    public ErrorResponse badRequest(final Exception e, HttpServletRequest request) {
-        return handleException(HttpStatus.BAD_REQUEST, e, request);
+    public ApiError badRequest(final Exception e) {
+        return createResponse(HttpStatus.BAD_REQUEST, BAD_REQUEST_REASON, e.getMessage());
     }
 
     @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
     @ExceptionHandler
-    public ErrorResponse internalServerError(final Exception e, HttpServletRequest request) {
-        return handleException(HttpStatus.INTERNAL_SERVER_ERROR, e, request);
+    public ApiError internalServerError(final Exception e) {
+        return createResponse(HttpStatus.INTERNAL_SERVER_ERROR, INTERNAL_SERVER_ERROR_REASON, e.getMessage());
     }
 
-
-    private ErrorResponse handleException(HttpStatus status, Exception e, HttpServletRequest request) {
-        return new ErrorResponse(
-                LocalDateTime.now(),
-                status.value(),
-                status.getReasonPhrase(),
-                e.getMessage(),
-                request.getRequestURI()
-        );
+    private ApiError createResponse(HttpStatus status, String reason, String message) {
+        return ApiError.builder()
+                .status(status.name())
+                .reason(reason)
+                .message(message)
+                .timestamp(LocalDateTime.now().format(TIMESTAMP_FORMAT))
+                .build();
     }
-
 }
