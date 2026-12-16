@@ -1,6 +1,9 @@
 services:
   stats-server:
-    build: ./stats/stats-server
+    build:
+      context: ./stats/stats-server
+      no_cache: true
+    pull_policy: build
     image: ewm-stats-server-image
     container_name: ewm-stats-server-container
     depends_on:
@@ -24,7 +27,10 @@ services:
 
 
   ewm-service:
-    build: ./main
+    build:
+      context: ./main
+      no_cache: true
+    pull_policy: build
     image: ewm-main-service-image
     container_name: ewm-main-service-container
     depends_on:
