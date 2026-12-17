@@ -53,7 +53,14 @@ public class ParticipationRequestServiceImpl implements ParticipationRequestServ
         ParticipationRequest request = requestRepository.findByIdAndRequester_Id(requestId, userId)
                 .orElseThrow(() -> notFound(requestId, userId));
 
-        request.setStatus(RequestStatus.CANCELED);
+        if (request.getStatus() == RequestStatus.REJECTED) {
+            throw new ConflictException("Нельзя отменить отклонённую заявку");
+        }
+
+        if (request.getStatus() != RequestStatus.CANCELED) {
+            request.setStatus(RequestStatus.CANCELED);
+        }
+
         return requestMapper.toDto(request);
     }
 
