@@ -9,6 +9,8 @@ import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.lang.NonNull;
 import ru.practicum.event.model.Event;
 import ru.practicum.event.model.EventState;
@@ -43,6 +45,17 @@ public interface EventRepository extends JpaRepository<Event, Long>, JpaSpecific
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Event> findLockedByIdAndInitiator_Id(Long eventId, Long initiatorId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select e from Event e
+            where e.id = (
+                select r.event.id from ParticipationRequest r
+                where r.id = :requestId and r.requester.id = :requesterId
+            )
+            """)
+    Optional<Event> findLockedByRequestIdAndRequesterId(@Param("requestId") Long requestId,
+                                                       @Param("requesterId") Long requesterId);
 
     Optional<Event> findByIdAndState(Long eventId, EventState state);
 }

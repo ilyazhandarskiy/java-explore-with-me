@@ -2,6 +2,7 @@ package ru.practicum.exception;
 
 import jakarta.validation.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -38,7 +39,8 @@ public class ErrorHandler {
         return createResponse(HttpStatus.FORBIDDEN, FORBIDDEN_REASON, e.getMessage());
     }
 
-    @ExceptionHandler({DataIntegrityViolationException.class, ConflictException.class})
+    @ExceptionHandler({DataIntegrityViolationException.class, ConflictException.class,
+            PessimisticLockingFailureException.class})
     @ResponseStatus(HttpStatus.CONFLICT)
     public ApiError conflict(final Exception e) {
         return createResponse(HttpStatus.CONFLICT, CONFLICT_REASON, e.getMessage());

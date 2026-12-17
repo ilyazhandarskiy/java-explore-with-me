@@ -93,10 +93,16 @@ public class EventServiceImpl implements EventService {
             throw new ConflictException("Организатор не может изменять опубликованное событие");
         }
 
-        LocalDateTime eventDate = request.eventDate() != null ? request.eventDate() : event.getEventDate();
+        if (request.eventDate() != null) {
+            LocalDateTime now = LocalDateTime.now();
+            LocalDateTime newDate = request.eventDate();
 
-        if (eventDate.isBefore(LocalDateTime.now().plusHours(2))) {
-            throw new BadRequestException("Дата события должна быть не раньше чем через 2 часа");
+            if (newDate.isBefore(now)) {
+                throw new BadRequestException("Дата события не может быть в прошлом");
+            }
+            if (newDate.isBefore(now.plusHours(2))) {
+                throw new ConflictException("Дата события должна быть не раньше чем через 2 часа от текущего момента");
+            }
         }
 
         applyCommonUpdates(event, request);
@@ -104,7 +110,6 @@ public class EventServiceImpl implements EventService {
         if (request.stateAction() != null) {
             switch (request.stateAction()) {
                 case SEND_TO_REVIEW -> event.setState(EventState.PENDING);
-
                 case CANCEL_REVIEW -> event.setState(EventState.CANCELED);
             }
         }
@@ -128,9 +133,13 @@ public class EventServiceImpl implements EventService {
         boolean publishing = action == AdminEventStateAction.PUBLISH_EVENT;
 
         if (request.eventDate() != null || publishing) {
+            if (finalEventDate.isBefore(now)) {
+                throw new BadRequestException("Дата события не может быть в прошлом");
+            }
+
             LocalDateTime publicationTime = event.getPublishedOn() != null ? event.getPublishedOn() : now;
             if (finalEventDate.isBefore(publicationTime.plusHours(1))) {
-                throw new BadRequestException("Событие должно начинаться не раньше чем через час после публикации");
+                throw new ConflictException("Событие должно начинаться не раньше чем через час после публикации");
             }
         }
 

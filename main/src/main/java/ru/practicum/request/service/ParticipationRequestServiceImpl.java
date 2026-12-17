@@ -47,14 +47,19 @@ public class ParticipationRequestServiceImpl implements ParticipationRequestServ
     @Override
     @Transactional
     public ParticipationRequestDto cancelRequest(Long userId, Long requestId) {
-        ParticipationRequest request = requestRepository
-                .findByIdAndRequester_Id(requestId, userId)
-                .orElseThrow(() -> new NotFoundException("Заявка с ID " + requestId
-                                + " не найдена у пользователя с ID " + userId));
+        eventRepository.findLockedByRequestIdAndRequesterId(requestId, userId)
+                .orElseThrow(() -> notFound(requestId, userId));
+
+        ParticipationRequest request = requestRepository.findByIdAndRequester_Id(requestId, userId)
+                .orElseThrow(() -> notFound(requestId, userId));
 
         request.setStatus(RequestStatus.CANCELED);
-
         return requestMapper.toDto(request);
+    }
+
+    private NotFoundException notFound(Long requestId, Long userId) {
+        return new NotFoundException("Заявка с ID " + requestId
+                + " не найдена у пользователя с ID " + userId);
     }
 
     @Override
