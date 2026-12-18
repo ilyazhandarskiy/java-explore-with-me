@@ -1,0 +1,194 @@
+package ru.practicum.compilation.service;
+
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import ru.practicum.compilation.dto.CompilationDto;
+import ru.practicum.compilation.dto.NewCompilationDto;
+import ru.practicum.compilation.dto.UpdateCompilationRequest;
+import ru.practicum.compilation.mapper.CompilationMapper;
+import ru.practicum.compilation.model.Compilation;
+import ru.practicum.compilation.model.CompilationEvent;
+import ru.practicum.compilation.model.CompilationEventId;
+import ru.practicum.compilation.repository.CompilationEventRepository;
+import ru.practicum.compilation.repository.CompilationRepository;
+import ru.practicum.event.dto.EventShortDto;
+import ru.practicum.event.model.Event;
+import ru.practicum.event.repository.EventRepository;
+import ru.practicum.event.service.EventResponseService;
+import ru.practicum.exception.ConflictException;
+import ru.practicum.exception.NotFoundException;
+import ru.practicum.util.OffsetPageRequest;
+
+import java.util.*;
+import java.util.stream.Collectors;
+
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class CompilationServiceImpl implements CompilationService {
+
+    private static final Sort DEFAULT_SORT = Sort.by(Sort.Direction.ASC, "id");
+
+    private final CompilationRepository compilationRepository;
+    private final CompilationEventRepository compilationEventRepository;
+    private final CompilationMapper compilationMapper;
+    private final EventRepository eventRepository;
+    private final EventResponseService eventResponseService;
+
+    @Override
+    @Transactional
+    public CompilationDto create(NewCompilationDto newCompilationDto) {
+        if (compilationRepository.existsByTitle(newCompilationDto.getTitle())) {
+            throw new ConflictException("Compilation with title=" + newCompilationDto.getTitle()
+                    + " already exists");
+        }
+
+        Compilation compilation = compilationRepository.save(compilationMapper.toEntity(newCompilationDto));
+        List<EventShortDto> events = replaceEvents(compilation.getId(), newCompilationDto.getEvents());
+
+        return compilationMapper.toDto(compilation, events);
+    }
+
+    @Override
+    @Transactional
+    public CompilationDto update(Long compilationId, UpdateCompilationRequest request) {
+        Compilation compilation = findCompilation(compilationId);
+
+        if (request.getTitle() != null) {
+            boolean titleChanged = !request.getTitle().equals(compilation.getTitle());
+            if (titleChanged && compilationRepository.existsByTitleAndIdNot(request.getTitle(), compilationId)) {
+                throw new ConflictException("Compilation with title=" + request.getTitle()
+                        + " already exists");
+            }
+            compilation.setTitle(request.getTitle());
+        }
+
+        if (request.getPinned() != null) {
+            compilation.setPinned(request.getPinned());
+        }
+
+        List<EventShortDto> events;
+        if (request.getEvents() != null) {
+            compilationEventRepository.deleteByCompilationId(compilationId);
+            events = replaceEvents(compilationId, request.getEvents());
+        } else {
+            events = findEventsFor(compilation);
+        }
+
+        return compilationMapper.toDto(compilation, events);
+    }
+
+    @Override
+    @Transactional
+    public void delete(Long compilationId) {
+        Compilation compilation = findCompilation(compilationId);
+        compilationEventRepository.deleteByCompilationId(compilationId);
+        compilationRepository.delete(compilation);
+    }
+
+    @Override
+    public CompilationDto getById(Long compilationId) {
+        return toDtoList(List.of(findCompilation(compilationId))).getFirst();
+    }
+
+    @Override
+    public List<CompilationDto> getAll(Boolean pinned, int from, int size) {
+        Pageable pageable = new OffsetPageRequest(from, size, DEFAULT_SORT);
+        Page<Compilation> page = pinned == null
+                ? compilationRepository.findAll(pageable)
+                : compilationRepository.findAllByPinned(pinned, pageable);
+
+        return toDtoList(page.getContent());
+    }
+
+    private List<CompilationDto> toDtoList(List<Compilation> compilations) {
+        if (compilations.isEmpty()) {
+            return List.of();
+        }
+
+        List<Long> compilationIds = compilations.stream()
+                .map(Compilation::getId)
+                .toList();
+        Map<Long, List<Long>> eventIdsByCompilation = findEventIdsByCompilation(compilationIds);
+        Map<Long, EventShortDto> events = findEvents(eventIdsByCompilation.values().stream()
+                .flatMap(List::stream)
+                .collect(Collectors.toSet()));
+
+        return compilations.stream()
+                .map(compilation -> compilationMapper.toDto(compilation, pickEvents(
+                        eventIdsByCompilation.getOrDefault(compilation.getId(), List.of()), events)))
+                .toList();
+    }
+
+    private Map<Long, List<Long>> findEventIdsByCompilation(Collection<Long> compilationIds) {
+        return compilationEventRepository.findByIdCompilationIdIn(compilationIds).stream()
+                .collect(Collectors.groupingBy(
+                        link -> link.getId().getCompilationId(),
+                        Collectors.mapping(link -> link.getId().getEventId(), Collectors.toList())));
+    }
+
+    private List<EventShortDto> findEventsFor(Compilation compilation) {
+        Map<Long, List<Long>> eventIds = findEventIdsByCompilation(List.of(compilation.getId()));
+        Map<Long, EventShortDto> events = findEvents(eventIds.values().stream()
+                .flatMap(List::stream)
+                .collect(Collectors.toSet()));
+
+        return pickEvents(eventIds.getOrDefault(compilation.getId(), List.of()), events);
+    }
+
+    private Map<Long, EventShortDto> findEvents(Collection<Long> eventIds) {
+        if (eventIds.isEmpty()) {
+            return Map.of();
+        }
+
+        List<Event> events = eventRepository.findAllById(eventIds).stream()
+                .sorted(Comparator.comparing(Event::getId))
+                .toList();
+
+        return eventResponseService.toShortDtos(events).stream()
+                .collect(Collectors.toMap(EventShortDto::getId, dto -> dto, (first, second) -> first));
+    }
+
+    private List<EventShortDto> pickEvents(List<Long> eventIds, Map<Long, EventShortDto> events) {
+        return eventIds.stream()
+                .sorted()
+                .map(events::get)
+                .filter(Objects::nonNull)
+                .toList();
+    }
+
+    private List<EventShortDto> replaceEvents(Long compilationId, Set<Long> eventIds) {
+        if (eventIds == null || eventIds.isEmpty()) {
+            return List.of();
+        }
+
+        List<Long> sortedIds = eventIds.stream().sorted().toList();
+        Map<Long, EventShortDto> events = findEvents(sortedIds);
+
+        if (events.size() != sortedIds.size()) {
+            Long missingId = sortedIds.stream()
+                    .filter(eventId -> !events.containsKey(eventId))
+                    .findFirst()
+                    .orElseThrow();
+            throw new NotFoundException("Event with id=" + missingId + " was not found");
+        }
+
+        List<CompilationEvent> links = sortedIds.stream()
+                .map(eventId -> new CompilationEvent(new CompilationEventId(compilationId, eventId)))
+                .toList();
+
+        compilationEventRepository.saveAll(links);
+
+        return pickEvents(sortedIds, events);
+    }
+
+    private Compilation findCompilation(Long compilationId) {
+        return compilationRepository.findById(compilationId)
+                .orElseThrow(() -> new NotFoundException("Compilation with id=" + compilationId
+                        + " was not found"));
+    }
+}

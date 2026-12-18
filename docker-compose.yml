@@ -1,20 +1,23 @@
 services:
   stats-server:
-    build: ./stats/stats-server
-    image: stats-server-image
-    container_name: stats-server-container
+    build:
+      context: ./stats/stats-server
+      no_cache: true
+    pull_policy: build
+    image: ewm-stats-server-image
+    container_name: ewm-stats-server-container
     depends_on:
       - stats-db
     ports:
       - "9090:9090"
     environment:
-      - SPRING_DATASOURCE_URL=jdbc:postgresql://stats-db:5432/statsdb
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://stats-db:5432/statsdb?options=-c%20lock_timeout=3000
       - SPRING_DATASOURCE_USERNAME=stats
       - SPRING_DATASOURCE_PASSWORD=stats
 
   stats-db:
     image: postgres:16.1
-    container_name: postgres-stats-db-container
+    container_name: ewm-postgres-stats-db-container
     ports:
       - "6541:5432"
     environment:
@@ -23,9 +26,33 @@ services:
       - POSTGRES_PASSWORD=stats
 
 
-#  ewm-service:
-#    ports:
-#      - "8080:8080"
-#
-#  ewm-db:
-#    image: postgres:16.1
+  ewm-service:
+    build:
+      context: ./main
+      no_cache: true
+    pull_policy: build
+    image: ewm-main-service-image
+    container_name: ewm-main-service-container
+    depends_on:
+      - ewm-db
+      - stats-server
+    ports:
+      - "8080:8080"
+    environment:
+      - STATS_SERVER_URL=http://stats-server:9090
+      - APP_NAME=ewm-main-service
+      - STATS_BATCH_SIZE=100
+      - REQUEST_COUNT_BATCH_SIZE=1000
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://ewm-db:5432/ewmdb?options=-c%20lock_timeout=3000
+      - SPRING_DATASOURCE_USERNAME=ewm
+      - SPRING_DATASOURCE_PASSWORD=ewm
+
+  ewm-db:
+    image: postgres:16.1
+    container_name: ewm-postgres-main-db-container
+    ports:
+      - "6542:5432"
+    environment:
+      - POSTGRES_DB=ewmdb
+      - POSTGRES_USER=ewm
+      - POSTGRES_PASSWORD=ewm
