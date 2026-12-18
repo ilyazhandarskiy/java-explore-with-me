@@ -19,8 +19,10 @@ import ru.practicum.request.repository.ParticipationRequestRepository;
 import ru.practicum.user.model.User;
 import ru.practicum.user.repository.UserRepository;
 
-import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -52,10 +54,6 @@ public class ParticipationRequestServiceImpl implements ParticipationRequestServ
 
         ParticipationRequest request = requestRepository.findByIdAndRequester_Id(requestId, userId)
                 .orElseThrow(() -> notFound(requestId, userId));
-
-        if (request.getStatus() == RequestStatus.REJECTED) {
-            throw new ConflictException("Нельзя отменить отклонённую заявку");
-        }
 
         if (request.getStatus() != RequestStatus.CANCELED) {
             request.setStatus(RequestStatus.CANCELED);
@@ -170,64 +168,37 @@ public class ParticipationRequestServiceImpl implements ParticipationRequestServ
             }
         }
 
-        List<ParticipationRequestDto> confirmed = new ArrayList<>();
-        List<ParticipationRequestDto> rejected = new ArrayList<>();
-
         if (updateRequest.status() == RequestUpdateStatus.REJECTED) {
-
-            for (ParticipationRequest request : requests) {
-                request.setStatus(RequestStatus.REJECTED);
-            }
-
-            requestRepository.saveAllAndFlush(requests);
-
-            for (ParticipationRequest request : requests) {
-                rejected.add(requestMapper.toDto(request));
-            }
-
-        } else {
-
-            int limit = event.getParticipantLimit();
-
-            long confirmedCount = requestRepository.countByEvent_IdAndStatus(eventId, RequestStatus.CONFIRMED);
-
-            if (limit > 0 && confirmedCount + requests.size() > limit) {
-                throw new ConflictException("Недостаточно свободных мест для подтверждения заявок");
-            }
-
-            for (ParticipationRequest request : requests) {
-                request.setStatus(RequestStatus.CONFIRMED);
-            }
-
-            requestRepository.saveAllAndFlush(requests);
-
-            for (ParticipationRequest request : requests) {
-                confirmed.add(requestMapper.toDto(request));
-            }
-
-            if (limit > 0 && confirmedCount + requests.size() == limit) {
-
-                List<ParticipationRequest> pendingRequests =
-                        requestRepository.findByEvent_IdAndStatus(
-                                eventId,
-                                RequestStatus.PENDING
-                        );
-
-                for (ParticipationRequest request : pendingRequests) {
-                    request.setStatus(RequestStatus.REJECTED);
-                }
-
-                requestRepository.saveAllAndFlush(pendingRequests);
-
-                for (ParticipationRequest request : pendingRequests) {
-                    rejected.add(requestMapper.toDto(request));
-                }
-            }
+            return new EventRequestStatusUpdateResult(List.of(), updateStatus(requests, RequestStatus.REJECTED));
         }
 
-        return new EventRequestStatusUpdateResult(
-                confirmed,
-                rejected
-        );
+        int limit = event.getParticipantLimit();
+        long available = limit == 0 ? requests.size()
+                : limit - requestRepository.countByEvent_IdAndStatus(eventId, RequestStatus.CONFIRMED);
+        if (available <= 0) {
+            throw new ConflictException("Лимит участников события уже достигнут");
+        }
+
+        Map<Long, ParticipationRequest> requestsById = requests.stream()
+                .collect(Collectors.toMap(ParticipationRequest::getId, Function.identity()));
+        List<ParticipationRequest> toConfirm = requestIds.stream()
+                .limit(available)
+                .map(requestsById::get)
+                .toList();
+
+        List<ParticipationRequestDto> confirmed = updateStatus(toConfirm, RequestStatus.CONFIRMED);
+        List<ParticipationRequestDto> rejected = List.of();
+        if (limit > 0 && confirmed.size() == available) {
+            List<ParticipationRequest> pending = requestRepository.findByEvent_IdAndStatus(eventId, RequestStatus.PENDING);
+            rejected = updateStatus(pending, RequestStatus.REJECTED);
+        }
+
+        return new EventRequestStatusUpdateResult(confirmed, rejected);
+    }
+
+    private List<ParticipationRequestDto> updateStatus(List<ParticipationRequest> requests, RequestStatus status) {
+        requests.forEach(request -> request.setStatus(status));
+        requestRepository.saveAllAndFlush(requests);
+        return requests.stream().map(requestMapper::toDto).toList();
     }
 }
