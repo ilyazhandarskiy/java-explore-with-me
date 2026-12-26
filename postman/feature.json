@@ -35,7 +35,7 @@
             "type": "text/javascript",
             "exec": [
               "// Сбрасываем идентификаторы и версии перед каждой итерацией.",
-              "for (const key of ['ewmAuthor', 'ewmReader', 'ewmCategory', 'ewmEvent', 'ewmComment', 'ewmVersion', 'ewmInitialVersion']) {",
+              "for (const key of ['ewmAuthor', 'ewmReader', 'ewmCategory', 'ewmEvent', 'ewmComment', 'ewmCommentForAdminDelete', 'ewmVersion', 'ewmInitialVersion']) {",
               "    pm.variables.set(key, '');",
               "}",
               "pm.variables.set('ewmRun', pm.variables.replaceIn('{{$guid}}'));",
@@ -296,8 +296,119 @@
               "    pm.expect(data.content).to.eql('Встречаемся у входа.');",
               "    pm.expect(data.editedOn).to.eql(null);",
               "    pm.expect(data.version).to.eql(0);",
-              "    pm.variables.set('ewmVersion', data.version);",
-              "    pm.variables.set('ewmInitialVersion', data.version);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Создание второго комментария для удаления администратором",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/users/{{ewmAuthor}}/comments",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"eventId\": {{ewmEvent}},\n  \"content\": \"Уточните время встречи.\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201 — Создан отдельный комментарий для удаления', () => {",
+              "    pm.response.to.have.status(201);",
+              "    const data = pm.response.json();",
+              "    pm.expect(data.id).to.be.a('number').and.not.eql(Number(pm.variables.get('ewmComment')));",
+              "    pm.expect(data.status).to.eql('PENDING');",
+              "    pm.variables.set('ewmCommentForAdminDelete', data.id);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Очередь комментариев со статусом PENDING",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/admin/comments?status=PENDING"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 — В очереди только ожидающие модерации комментарии, включая оба созданных', () => {",
+              "    pm.response.to.have.status(200);",
+              "    const queue = pm.response.json();",
+              "    pm.expect(queue).to.be.an('array');",
+              "    queue.forEach(item => pm.expect(item.status).to.eql('PENDING'));",
+              "    pm.expect(queue.map(item => item.id)).to.include(Number(pm.variables.get('ewmCommentForAdminDelete')));",
+              "    const comment = queue.find(item => item.id === Number(pm.variables.get('ewmComment')));",
+              "    pm.expect(comment).to.be.an('object');",
+              "    pm.expect(comment.content).to.eql('Встречаемся у входа.');",
+              "    pm.expect(comment.version).to.eql(0);",
+              "    pm.variables.set('ewmVersion', comment.version);",
+              "    pm.variables.set('ewmInitialVersion', comment.version);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Удаление второго комментария администратором",
+      "request": {
+        "method": "DELETE",
+        "url": "{{baseUrl}}/admin/comments/{{ewmCommentForAdminDelete}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('204 — Администратор удалил комментарий, тело ответа пустое', () => {",
+              "    pm.response.to.have.status(204);",
+              "    pm.expect(pm.response.text()).to.eql('');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Список комментариев автора после удаления администратором",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/users/{{ewmAuthor}}/comments"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 — У автора остался только первый комментарий со статусом PENDING', () => {",
+              "    pm.response.to.have.status(200);",
+              "    const comments = pm.response.json();",
+              "    pm.expect(comments).to.be.an('array').with.lengthOf(1);",
+              "    const comment = comments[0];",
+              "    pm.expect(comment.id).to.eql(Number(pm.variables.get('ewmComment')));",
+              "    pm.expect(comment.author.id).to.eql(Number(pm.variables.get('ewmAuthor')));",
+              "    pm.expect(comment.eventId).to.eql(Number(pm.variables.get('ewmEvent')));",
+              "    pm.expect(comment.status).to.eql('PENDING');",
+              "    pm.expect(comment.version).to.eql(Number(pm.variables.get('ewmVersion')));",
               "});"
             ]
           }
