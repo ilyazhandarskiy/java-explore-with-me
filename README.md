@@ -1,3 +1,6 @@
+> [!IMPORTANT]
+> **Для ревьюера:** [Открыть Pull Request](https://github.com/ilyazhandarskiy/java-explore-with-me/pull/4)
+
 # Explore With Me
 
 - [Спецификация OpenAPI основного сервиса](ewm-main-service-spec.json)
