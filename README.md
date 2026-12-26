@@ -1,106 +1,126 @@
+> [!IMPORTANT]
+> **Для ревьюера:** [Открыть Pull Request](https://github.com/ilyazhandarskiy/java-explore-with-me/pull/4)
+
 # Explore With Me
 
-Сервис для поиска событий и совместного досуга. Пользователи создают события, находят интересные мероприятия и подают заявки на участие.
+- [Спецификация OpenAPI основного сервиса](ewm-main-service-spec.json)
+- [Спецификация OpenAPI сервиса статистики](ewm-stats-service-spec.json)
+- [Схема базы данных основного сервиса](main/src/main/resources/schema.sql)
 
-## Возможности
+## Запуск
 
-| Кто | Что может делать |
-| --- | --- |
-| Посетитель | Смотреть категории и подборки, искать опубликованные события по тексту, дате, категории, платности и наличию мест. Сортировать результаты по дате или просмотрам. |
-| Пользователь | Создавать и редактировать свои события, устанавливать лимит участников, подтверждать и отклонять заявки. Подавать и отменять собственные заявки. |
-| Администратор | Управлять пользователями, категориями и подборками, редактировать события, публиковать их или отклонять. |
+Понадобятся JDK 21, Maven и Docker с Docker Compose.
 
-## Сервисы и запуск
-
-Проект использует Java 21, Spring Boot, Spring Data JPA и PostgreSQL. Сервисы обмениваются данными по HTTP и хранят их в отдельных базах.
-
-- [Основной API](ewm-main-service-spec.json) (`main`, порт `8080`) обслуживает события, заявки, категории, подборки и пользователей.
-- [API статистики](ewm-stats-service-spec.json) (`stats`, порт `9090`) записывает обращения через `POST /hit`. Метод `GET /stats` возвращает число обращений за период с фильтром по URI и возможностью учитывать только уникальные IP-адреса.
-
-Для запуска нужны JDK 21, Maven и Docker Compose. Из корня проекта выполните
+В корневом каталоге проекта соберите приложение и запустите сервисы.
 
 ```bash
 mvn clean package
 docker compose up --build
 ```
 
-## Схемы баз данных
+Основной сервис будет доступен по адресу `http://localhost:8080`.
 
-### Основной сервис · `ewmdb`
+## Схема БД основного сервиса
 
-[SQL-схема](main/src/main/resources/schema.sql) описывает шесть таблиц. У каждого события один инициатор и одна категория. Событие может входить в несколько подборок.
+`PK` — первичный ключ, `FK` — внешний ключ, `UK` — уникальный ключ. Все поля обязательны, кроме помеченных `NULL`. На связях указано правило `ON DELETE`.
 
 ```mermaid
 erDiagram
-    users ||--o{ events : "создаёт"
-    categories ||--o{ events : "объединяет"
-    users ||--o{ participation_requests : "подаёт"
-    events ||--o{ participation_requests : "принимает"
-    compilations ||--o{ compilation_events : "содержит"
-    events ||--o{ compilation_events : "входит в подборки"
+    users ||..o{ events : "initiator_id CASCADE"
+    categories ||..o{ events : "category_id RESTRICT"
+    users ||..o{ participation_requests : "requester_id CASCADE"
+    events ||..o{ participation_requests : "event_id CASCADE"
+    compilations ||--o{ compilation_events : "compilation_id CASCADE"
+    events ||--o{ compilation_events : "event_id CASCADE"
+    events ||..o{ comments : "event_id CASCADE"
+    users ||..o{ comments : "author_id CASCADE"
+    comments ||--o{ comment_likes : "comment_id CASCADE"
+    users ||--o{ comment_likes : "user_id CASCADE"
 
     users {
-        bigint id PK
+        bigint id PK "IDENTITY"
         varchar(250) name
         varchar(254) email UK
     }
 
     categories {
-        bigint id PK
+        bigint id PK "IDENTITY"
         varchar(50) name UK
     }
 
     events {
-        bigint id PK
+        bigint id PK "IDENTITY"
         varchar(120) title
         varchar(2000) annotation
         varchar(7000) description
         bigint category_id FK
         bigint initiator_id FK
         timestamp event_date
-        timestamp created_on
-        timestamp published_on "может быть NULL"
+        timestamp created_on "DEFAULT CURRENT_TIMESTAMP"
+        timestamp published_on "NULL"
         float8 lat
         float8 lon
-        boolean paid
-        int participant_limit
-        boolean request_moderation
-        varchar(20) state
+        boolean paid "DEFAULT FALSE"
+        integer participant_limit "DEFAULT 0, CHECK >= 0"
+        boolean request_moderation "DEFAULT TRUE"
+        varchar(20) state "DEFAULT PENDING, CHECK"
     }
 
     participation_requests {
-        bigint id PK
-        bigint event_id FK
+        bigint id PK "IDENTITY"
+        bigint event_id FK "UK с requester_id"
         bigint requester_id FK
-        timestamp created
-        varchar(20) status
+        timestamp created "DEFAULT CURRENT_TIMESTAMP"
+        varchar(20) status "DEFAULT PENDING, CHECK"
     }
 
     compilations {
-        bigint id PK
+        bigint id PK "IDENTITY"
         varchar(50) title UK
-        boolean pinned
+        boolean pinned "DEFAULT FALSE"
     }
 
     compilation_events {
         bigint compilation_id PK, FK
         bigint event_id PK, FK
     }
-```
 
-В `participation_requests` пара `(event_id, requester_id)` уникальна. Один пользователь может подать только одну заявку на конкретное событие. В `compilation_events` пара `(compilation_id, event_id)` образует составной первичный ключ.
+    comments {
+        bigint id PK "IDENTITY"
+        bigint version "DEFAULT 0"
+        bigint event_id FK
+        bigint author_id FK
+        varchar(2000) content "CHECK"
+        varchar(20) status "DEFAULT PENDING, CHECK"
+        varchar(500) rejection_reason "NULL, CHECK"
+        timestamp created_on "DEFAULT CURRENT_TIMESTAMP"
+        timestamp edited_on "NULL"
+        timestamp moderated_on "NULL, CHECK"
+    }
 
-### Сервис статистики · `statsdb`
-
-[SQL-схема](stats/stats-server/src/main/resources/schema.sql) содержит одну таблицу. Каждая запись хранит имя приложения, URI запроса, IP-адрес клиента и время обращения.
-
-```mermaid
-erDiagram
-    stats {
-        bigint id PK
-        varchar(255) app
-        varchar(255) uri
-        varchar(255) ip
-        timestamp timestamp
+    comment_likes {
+        bigint comment_id PK, FK
+        bigint user_id PK, FK
+        timestamp created_on "DEFAULT CURRENT_TIMESTAMP"
     }
 ```
+
+### Составные ключи
+
+| Таблица | Ограничение |
+| --- | --- |
+| `participation_requests` | `UNIQUE (event_id, requester_id)` |
+| `compilation_events` | `PRIMARY KEY (compilation_id, event_id)` |
+| `comment_likes` | `PRIMARY KEY (comment_id, user_id)` |
+
+### Ограничения CHECK
+
+| Поле | Условие |
+| --- | --- |
+| `events.state` | `PENDING`, `PUBLISHED` или `CANCELED` |
+| `events.participant_limit` | `>= 0` |
+| `participation_requests.status` | `PENDING`, `CONFIRMED`, `REJECTED` или `CANCELED` |
+| `comments.content` | `TRIM(content) <> ''` |
+| `comments.status` | `PENDING`, `APPROVED` или `REJECTED` |
+| `comments.rejection_reason` | При `REJECTED` обязательно и после `TRIM` не пусто. В остальных статусах — `NULL`. |
+| `comments.moderated_on` | При `PENDING` — `NULL`. При `APPROVED` и `REJECTED` — `NOT NULL`. |

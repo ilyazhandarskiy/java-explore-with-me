@@ -1,0 +1,1043 @@
+{
+  "info": {
+    "name": "Explore With Me — комментарии",
+    "description": "Запускайте коллекцию целиком в исходном порядке. В конце каждой итерации пользователь снимает лайк, а автор удаляет комментарий.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Создание автора комментария",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/admin/users",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Анна\",\n  \"email\": \"author-{{ewmRun}}@example.org\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Сбрасываем идентификаторы и версии перед каждой итерацией.",
+              "for (const key of ['ewmAuthor', 'ewmReader', 'ewmCategory', 'ewmEvent', 'ewmComment', 'ewmCommentForAdminDelete', 'ewmVersion', 'ewmInitialVersion']) {",
+              "    pm.variables.set(key, '');",
+              "}",
+              "pm.variables.set('ewmRun', pm.variables.replaceIn('{{$guid}}'));",
+              "pm.variables.set('ewmDate', new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 19).replace('T', ' '));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201 — В ответе есть числовой ID автора', () => {",
+              "    pm.response.to.have.status(201);",
+              "    const data = pm.response.json();",
+              "    pm.expect(data.id).to.be.a('number');",
+              "    pm.variables.set('ewmAuthor', data.id);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Создание читателя",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/admin/users",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Павел\",\n  \"email\": \"reader-{{ewmRun}}@example.org\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201 — В ответе есть числовой ID читателя', () => {",
+              "    pm.response.to.have.status(201);",
+              "    const data = pm.response.json();",
+              "    pm.expect(data.id).to.be.a('number');",
+              "    pm.variables.set('ewmReader', data.id);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Создание категории события",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/admin/categories",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Прогулки {{ewmRun}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201 — В ответе есть числовой ID категории', () => {",
+              "    pm.response.to.have.status(201);",
+              "    const data = pm.response.json();",
+              "    pm.expect(data.id).to.be.a('number');",
+              "    pm.variables.set('ewmCategory', data.id);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Создание события для комментариев",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/users/{{ewmAuthor}}/events",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Вдоль Яузы\",\n  \"category\": {{ewmCategory}},\n  \"annotation\": \"Вечерняя прогулка вдоль Яузы\",\n  \"description\": \"Встречаемся у входа в парк и идём к набережной.\",\n  \"eventDate\": \"{{ewmDate}}\",\n  \"location\": {\n    \"lat\": 55.75,\n    \"lon\": 37.66\n  }\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201 — В ответе есть числовой ID события', () => {",
+              "    pm.response.to.have.status(201);",
+              "    const data = pm.response.json();",
+              "    pm.expect(data.id).to.be.a('number');",
+              "    pm.variables.set('ewmEvent', data.id);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Публикация события администратором",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/admin/events/{{ewmEvent}}",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"stateAction\": \"PUBLISH_EVENT\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 — Событие получило статус PUBLISHED', () => {",
+              "    pm.response.to.have.status(200);",
+              "    const data = pm.response.json();",
+              "    pm.expect(data.state).to.eql(\"PUBLISHED\");",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Создание комментария с нулевым ID события",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/users/{{ewmAuthor}}/comments",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept-Language",
+            "value": "en"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"eventId\": 0,\n  \"content\": \"Уточните место встречи.\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('400 — ID события должен быть положительным', () => {",
+              "    pm.response.to.have.status(400);",
+              "    const error = pm.response.json();",
+              "    pm.expect(error.status).to.eql('400 BAD_REQUEST');",
+              "    pm.expect(error.message).to.eql('eventId: must be greater than 0');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Создание комментария с двумя ошибками в полях",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/users/{{ewmAuthor}}/comments",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept-Language",
+            "value": "en"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"eventId\": -1,\n  \"content\": \"   \"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('400 — В сообщении перечислены ошибки content и eventId', () => {",
+              "    pm.response.to.have.status(400);",
+              "    const error = pm.response.json();",
+              "    pm.expect(error.status).to.eql('400 BAD_REQUEST');",
+              "    pm.expect(error.message).to.eql('content: must not be blank, eventId: must be greater than 0');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Создание комментария к опубликованному событию",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/users/{{ewmAuthor}}/comments",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"eventId\": {{ewmEvent}},\n  \"content\": \"Встречаемся у входа.\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201 — Новый комментарий имеет статус PENDING и 0 лайков', () => {",
+              "    pm.response.to.have.status(201);",
+              "    const data = pm.response.json();",
+              "    pm.expect(data.id).to.be.a('number');",
+              "    pm.variables.set('ewmComment', data.id);",
+              "    pm.expect(data.status).to.eql(\"PENDING\");",
+              "    pm.expect(data.likes).to.eql(0);",
+              "    pm.expect(data.content).to.eql('Встречаемся у входа.');",
+              "    pm.expect(data.editedOn).to.eql(null);",
+              "    pm.expect(data.version).to.eql(0);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Создание второго комментария для удаления администратором",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/users/{{ewmAuthor}}/comments",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"eventId\": {{ewmEvent}},\n  \"content\": \"Уточните время встречи.\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201 — Создан отдельный комментарий для удаления', () => {",
+              "    pm.response.to.have.status(201);",
+              "    const data = pm.response.json();",
+              "    pm.expect(data.id).to.be.a('number').and.not.eql(Number(pm.variables.get('ewmComment')));",
+              "    pm.expect(data.status).to.eql('PENDING');",
+              "    pm.variables.set('ewmCommentForAdminDelete', data.id);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Очередь комментариев со статусом PENDING",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/admin/comments?status=PENDING"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 — В очереди только ожидающие модерации комментарии, включая оба созданных', () => {",
+              "    pm.response.to.have.status(200);",
+              "    const queue = pm.response.json();",
+              "    pm.expect(queue).to.be.an('array');",
+              "    queue.forEach(item => pm.expect(item.status).to.eql('PENDING'));",
+              "    pm.expect(queue.map(item => item.id)).to.include(Number(pm.variables.get('ewmCommentForAdminDelete')));",
+              "    const comment = queue.find(item => item.id === Number(pm.variables.get('ewmComment')));",
+              "    pm.expect(comment).to.be.an('object');",
+              "    pm.expect(comment.content).to.eql('Встречаемся у входа.');",
+              "    pm.expect(comment.version).to.eql(0);",
+              "    pm.variables.set('ewmVersion', comment.version);",
+              "    pm.variables.set('ewmInitialVersion', comment.version);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Удаление второго комментария администратором",
+      "request": {
+        "method": "DELETE",
+        "url": "{{baseUrl}}/admin/comments/{{ewmCommentForAdminDelete}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('204 — Администратор удалил комментарий, тело ответа пустое', () => {",
+              "    pm.response.to.have.status(204);",
+              "    pm.expect(pm.response.text()).to.eql('');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Список комментариев автора после удаления администратором",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/users/{{ewmAuthor}}/comments"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 — У автора остался только первый комментарий со статусом PENDING', () => {",
+              "    pm.response.to.have.status(200);",
+              "    const comments = pm.response.json();",
+              "    pm.expect(comments).to.be.an('array').with.lengthOf(1);",
+              "    const comment = comments[0];",
+              "    pm.expect(comment.id).to.eql(Number(pm.variables.get('ewmComment')));",
+              "    pm.expect(comment.author.id).to.eql(Number(pm.variables.get('ewmAuthor')));",
+              "    pm.expect(comment.eventId).to.eql(Number(pm.variables.get('ewmEvent')));",
+              "    pm.expect(comment.status).to.eql('PENDING');",
+              "    pm.expect(comment.version).to.eql(Number(pm.variables.get('ewmVersion')));",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Публичный список комментариев до одобрения",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/events/{{ewmEvent}}/comments"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 — Пока комментарий на модерации, публичный список пуст', () => {",
+              "    pm.response.to.have.status(200);",
+              "    const data = pm.response.json();",
+              "    pm.expect(data).to.eql([]);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Попытка изменить чужой комментарий",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/users/{{ewmReader}}/comments/{{ewmComment}}",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"content\": \"Предлагаю другое место.\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('403 — Пользователь не может изменить чужой комментарий', () => {",
+              "    pm.response.to.have.status(403);",
+              "    pm.expect(pm.response.json().status).to.eql('403 FORBIDDEN');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Модерация без версии комментария",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/admin/comments/{{ewmComment}}",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept-Language",
+            "value": "en"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"decision\": \"APPROVED\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('400 — Версия обязательна для модерации', () => {",
+              "    pm.response.to.have.status(400);",
+              "    const error = pm.response.json();",
+              "    pm.expect(error.status).to.eql('400 BAD_REQUEST');",
+              "    pm.expect(error.message).to.eql('version: must not be null');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Модерация с отрицательной версией",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/admin/comments/{{ewmComment}}",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept-Language",
+            "value": "en"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"version\": -1,\n  \"decision\": \"APPROVED\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('400 — Версия не может быть отрицательной', () => {",
+              "    pm.response.to.have.status(400);",
+              "    const error = pm.response.json();",
+              "    pm.expect(error.status).to.eql('400 BAD_REQUEST');",
+              "    pm.expect(error.message).to.eql('version: must be greater than or equal to 0');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Попытка отклонить комментарий без объяснения",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/admin/comments/{{ewmComment}}",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"version\": {{ewmVersion}},\n  \"decision\": \"REJECTED\",\n  \"rejectionReason\": \"  \"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('400 — Причина из одних пробелов не принимается', () => {",
+              "    pm.response.to.have.status(400);",
+              "    pm.expect(pm.response.json().status).to.eql('400 BAD_REQUEST');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Отклонение комментария с указанием причины",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/admin/comments/{{ewmComment}}",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"version\": {{ewmVersion}},\n  \"decision\": \"REJECTED\",\n  \"rejectionReason\": \"Уточните место встречи.\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 — В ответе указаны статус REJECTED и причина из запроса', () => {",
+              "    pm.response.to.have.status(200);",
+              "    const data = pm.response.json();",
+              "    pm.expect(data.status).to.eql(\"REJECTED\");",
+              "    pm.expect(data.rejectionReason).to.eql(\"Уточните место встречи.\");",
+              "    pm.expect(data.version).to.eql(Number(pm.variables.get('ewmVersion')) + 1);",
+              "    pm.variables.set('ewmVersion', data.version);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Редактирование отклонённого комментария автором",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/users/{{ewmAuthor}}/comments/{{ewmComment}}",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"content\": \"Встречаемся у северного входа.\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 — После правки статус снова PENDING, данные прошлой модерации очищены', () => {",
+              "    pm.response.to.have.status(200);",
+              "    const data = pm.response.json();",
+              "    pm.expect(data.status).to.eql(\"PENDING\");",
+              "    pm.expect(data.rejectionReason).to.eql(null);",
+              "    pm.expect(data.moderatedOn).to.eql(null);",
+              "    pm.expect(data.editedOn).to.be.a('string');",
+              "    pm.expect(data.version).to.eql(Number(pm.variables.get('ewmVersion')) + 1);",
+              "    pm.variables.set('ewmVersion', data.version);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Попытка одобрить исходную версию после правки автора",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/admin/comments/{{ewmComment}}",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"version\": {{ewmInitialVersion}},\n  \"decision\": \"APPROVED\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('409 — Решение по устаревшей версии отклонено', () => {",
+              "    pm.response.to.have.status(409);",
+              "    const error = pm.response.json();",
+              "    pm.expect(error.status).to.eql('409 CONFLICT');",
+              "    pm.expect(error.message).to.eql('Comment version is outdated. Reload the comment before moderating.');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Одобрение исправленного комментария",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/admin/comments/{{ewmComment}}",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"version\": {{ewmVersion}},\n  \"decision\": \"APPROVED\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 — Исправленный комментарий получил статус APPROVED', () => {",
+              "    pm.response.to.have.status(200);",
+              "    const data = pm.response.json();",
+              "    pm.expect(data.status).to.eql(\"APPROVED\");",
+              "    pm.expect(data.version).to.eql(Number(pm.variables.get('ewmVersion')) + 1);",
+              "    pm.variables.set('ewmVersion', data.version);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Первый лайк под одобренным комментарием",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/users/{{ewmReader}}/comments/{{ewmComment}}/likes"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201 — У комментария один лайк', () => {",
+              "    pm.response.to.have.status(201);",
+              "    const data = pm.response.json();",
+              "    pm.expect(data.likes).to.eql(1);",
+              "    pm.expect(data.version).to.eql(Number(pm.variables.get('ewmVersion')));",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Повторный лайк от того же пользователя",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/users/{{ewmReader}}/comments/{{ewmComment}}/likes"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('409 — Пользователь не может поставить второй лайк тому же комментарию', () => {",
+              "    pm.response.to.have.status(409);",
+              "    pm.expect(pm.response.json().status).to.eql('409 CONFLICT');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Публичный список после попытки поставить второй лайк",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/events/{{ewmEvent}}/comments"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 — В списке один комментарий с исправленным текстом и одним лайком', () => {",
+              "    pm.response.to.have.status(200);",
+              "    const data = pm.response.json();",
+              "    pm.expect(data.length).to.eql(1);",
+              "    pm.expect(data[0].content).to.eql(\"Встречаемся у северного входа.\");",
+              "    pm.expect(data[0].likes).to.eql(1);",
+              "    pm.expect(data[0].version).to.eql(Number(pm.variables.get('ewmVersion')));",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Редактирование комментария с лайком",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/users/{{ewmAuthor}}/comments/{{ewmComment}}",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"content\": \"Черновик автора\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 — После правки комментарий снова на модерации и лайк сохранён', () => {",
+              "    pm.response.to.have.status(200);",
+              "    const data = pm.response.json();",
+              "    pm.expect(data.status).to.eql('PENDING');",
+              "    pm.expect(data.likes).to.eql(1);",
+              "    pm.expect(data.version).to.eql(Number(pm.variables.get('ewmVersion')) + 1);",
+              "    pm.variables.set('ewmVersion', data.version);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Попытка снять лайк во время модерации",
+      "request": {
+        "method": "DELETE",
+        "url": "{{baseUrl}}/users/{{ewmReader}}/comments/{{ewmComment}}/likes"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('409 — Читатель не получает текст новой редакции', () => {",
+              "    pm.response.to.have.status(409);",
+              "    const data = pm.response.json();",
+              "    pm.expect(data.status).to.eql('409 CONFLICT');",
+              "    pm.expect(data).not.to.have.property('content');",
+              "    pm.expect(data).not.to.have.property('rejectionReason');",
+              "    pm.expect(pm.response.text()).not.to.include('Черновик автора');",
+              "    pm.expect(pm.response.text()).not.to.include('Замечание модератора');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Отклонение новой редакции",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/admin/comments/{{ewmComment}}",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"version\": {{ewmVersion}},\n  \"decision\": \"REJECTED\",\n  \"rejectionReason\": \"Замечание модератора\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 — Модератор видит причину отклонения', () => {",
+              "    pm.response.to.have.status(200);",
+              "    const data = pm.response.json();",
+              "    pm.expect(data.status).to.eql('REJECTED');",
+              "    pm.expect(data.rejectionReason).to.eql('Замечание модератора');",
+              "    pm.expect(data.version).to.eql(Number(pm.variables.get('ewmVersion')) + 1);",
+              "    pm.variables.set('ewmVersion', data.version);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Попытка снять лайк после отклонения",
+      "request": {
+        "method": "DELETE",
+        "url": "{{baseUrl}}/users/{{ewmReader}}/comments/{{ewmComment}}/likes"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('409 — Ответ не содержит отклонённый текст и причину отказа', () => {",
+              "    pm.response.to.have.status(409);",
+              "    const data = pm.response.json();",
+              "    pm.expect(data.status).to.eql('409 CONFLICT');",
+              "    pm.expect(data).not.to.have.property('content');",
+              "    pm.expect(data).not.to.have.property('rejectionReason');",
+              "    pm.expect(pm.response.text()).not.to.include('Черновик автора');",
+              "    pm.expect(pm.response.text()).not.to.include('Замечание модератора');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Повторная правка комментария с лайком",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/users/{{ewmAuthor}}/comments/{{ewmComment}}",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"content\": \"Встречаемся у северного входа в парк.\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 — Автор отправил правку на повторную модерацию', () => {",
+              "    pm.response.to.have.status(200);",
+              "    const data = pm.response.json();",
+              "    pm.expect(data.status).to.eql('PENDING');",
+              "    pm.expect(data.rejectionReason).to.eql(null);",
+              "    pm.expect(data.version).to.eql(Number(pm.variables.get('ewmVersion')) + 1);",
+              "    pm.variables.set('ewmVersion', data.version);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Повторное одобрение комментария с лайком",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/admin/comments/{{ewmComment}}",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"version\": {{ewmVersion}},\n  \"decision\": \"APPROVED\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 — Лайк сохранился после обеих попыток его снять', () => {",
+              "    pm.response.to.have.status(200);",
+              "    const data = pm.response.json();",
+              "    pm.expect(data.status).to.eql('APPROVED');",
+              "    pm.expect(data.likes).to.eql(1);",
+              "    pm.expect(data.version).to.eql(Number(pm.variables.get('ewmVersion')) + 1);",
+              "    pm.variables.set('ewmVersion', data.version);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Снятие лайка пользователем",
+      "request": {
+        "method": "DELETE",
+        "url": "{{baseUrl}}/users/{{ewmReader}}/comments/{{ewmComment}}/likes"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 — После снятия лайка сервер вернул тот же комментарий без лайков', () => {",
+              "    pm.response.to.have.status(200);",
+              "    const data = pm.response.json();",
+              "    pm.expect(data.id).to.eql(Number(pm.variables.get('ewmComment')));",
+              "    pm.expect(data.likes).to.eql(0);",
+              "    pm.expect(data.version).to.eql(Number(pm.variables.get('ewmVersion')));",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Удаление собственного комментария",
+      "request": {
+        "method": "DELETE",
+        "url": "{{baseUrl}}/users/{{ewmAuthor}}/comments/{{ewmComment}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('204 — Автор удалил свой комментарий', () => {",
+              "    pm.response.to.have.status(204);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Публичный список комментариев после удаления",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/events/{{ewmEvent}}/comments"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 — После удаления единственного комментария список пуст', () => {",
+              "    pm.response.to.have.status(200);",
+              "    const data = pm.response.json();",
+              "    pm.expect(data).to.eql([]);",
+              "});"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
