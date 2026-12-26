@@ -2,9 +2,12 @@ package ru.practicum.exception;
 
 import jakarta.validation.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.validation.FieldError;
+import org.springframework.validation.ObjectError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -15,6 +18,8 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 @RestControllerAdvice
 public class ErrorHandler {
@@ -46,9 +51,31 @@ public class ErrorHandler {
         return createResponse(HttpStatus.CONFLICT, CONFLICT_REASON, e.getMessage());
     }
 
+    @ExceptionHandler(OptimisticLockingFailureException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public ApiError optimisticLockConflict() {
+        return createResponse(HttpStatus.CONFLICT, CONFLICT_REASON,
+                "The resource was modified or deleted by another request. Reload it and try again.");
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
-    @ExceptionHandler({MethodArgumentNotValidException.class, MissingRequestHeaderException.class,
-            ConstraintViolationException.class, MissingServletRequestParameterException.class,
+    public ApiError handleValidation(MethodArgumentNotValidException e) {
+        String message = e.getBindingResult().getAllErrors().stream()
+                .map(this::formatValidationError)
+                .sorted()
+                .collect(Collectors.joining(", "));
+        return createResponse(HttpStatus.BAD_REQUEST, BAD_REQUEST_REASON, message);
+    }
+
+    private String formatValidationError(ObjectError error) {
+        String message = Objects.requireNonNullElse(error.getDefaultMessage(), "Invalid value");
+        return error instanceof FieldError fieldError ? fieldError.getField() + ": " + message : message;
+    }
+
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    @ExceptionHandler({MissingRequestHeaderException.class, ConstraintViolationException.class,
+            MissingServletRequestParameterException.class,
             MethodArgumentTypeMismatchException.class, HttpMessageNotReadableException.class,
             BadRequestException.class})
     public ApiError badRequest(final Exception e) {
@@ -63,7 +90,7 @@ public class ErrorHandler {
 
     private ApiError createResponse(HttpStatus status, String reason, String message) {
         return ApiError.builder()
-                .status(status.name())
+                .status(status.value() + " " + status.name())
                 .reason(reason)
                 .message(message)
                 .timestamp(LocalDateTime.now().format(TIMESTAMP_FORMAT))

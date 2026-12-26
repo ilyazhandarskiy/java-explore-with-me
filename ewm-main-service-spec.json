@@ -47,6 +47,18 @@
     {
       "description": "API для работы с подборками событий",
       "name": "Admin: Подборки событий"
+    },
+    {
+      "description": "Просмотр одобренных комментариев к событиям",
+      "name": "Public: Комментарии"
+    },
+    {
+      "description": "Управление своими комментариями и лайками",
+      "name": "Private: Комментарии"
+    },
+    {
+      "description": "Просмотр, модерация и удаление комментариев",
+      "name": "Admin: Комментарии"
     }
   ],
   "paths": {
@@ -247,6 +259,255 @@
         "tags": [
           "Admin: Категории"
         ]
+      }
+    },
+    "/admin/comments": {
+      "get": {
+        "description": "Для просмотра очереди модерации укажите status=PENDING. Сначала возвращаются новые комментарии. При совпадении времени создания первым идёт комментарий с большим идентификатором. Если подходящих комментариев нет, возвращается пустой массив.",
+        "operationId": "getCommentsForModeration",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "description": "Фильтр по статусу. Если параметр не передан, возвращаются комментарии всех статусов.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/CommentStatus"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/commentsFrom"
+          },
+          {
+            "$ref": "#/components/parameters/commentsSize"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CommentDto"
+                  }
+                },
+                "example": [
+                  {
+                    "id": 42,
+                    "version": 0,
+                    "eventId": 15,
+                    "author": {
+                      "id": 3,
+                      "name": "Фёдоров Матвей"
+                    },
+                    "content": "Встречаемся у входа.",
+                    "status": "PENDING",
+                    "rejectionReason": null,
+                    "likes": 0,
+                    "createdOn": "2026-12-26 12:00:00",
+                    "editedOn": null,
+                    "moderatedOn": null
+                  }
+                ]
+              }
+            },
+            "description": "Комментарии, соответствующие фильтру"
+          },
+          "400": {
+            "description": "Неизвестный статус или некорректные параметры пагинации",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "example": {
+                  "status": "400 BAD_REQUEST",
+                  "reason": "Incorrectly made request.",
+                  "message": "Параметр from не может быть отрицательным",
+                  "timestamp": "2026-12-26 12:15:00"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Получение комментариев с фильтрацией по статусу",
+        "tags": [
+          "Admin: Комментарии"
+        ],
+        "security": []
+      }
+    },
+    "/admin/comments/{commentId}": {
+      "delete": {
+        "description": "Администратор может удалить любой комментарий независимо от статуса и автора.",
+        "operationId": "deleteCommentByAdmin",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/commentId"
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/components/responses/CommentDeleted"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidCommentId"
+          },
+          "404": {
+            "$ref": "#/components/responses/CommentNotFound"
+          },
+          "409": {
+            "description": "Во время выполнения запроса комментарий был изменён или удалён",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "example": {
+                  "status": "409 CONFLICT",
+                  "reason": "Integrity constraint has been violated.",
+                  "message": "The resource was modified or deleted by another request. Reload it and try again.",
+                  "timestamp": "2026-12-26 12:15:00"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Удаление комментария администратором",
+        "tags": [
+          "Admin: Комментарии"
+        ],
+        "security": []
+      },
+      "patch": {
+        "description": "Модерация доступна только в статусе PENDING. При одобрении комментарий становится публичным. Для отклонения нужна причина, содержащая хотя бы один непробельный символ. Передайте version из GET /admin/comments. Если версия устарела, перечитайте комментарий перед принятием решения.",
+        "operationId": "moderateComment",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/commentId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentModerationRequest"
+              },
+              "examples": {
+                "approve": {
+                  "summary": "Одобрить",
+                  "value": {
+                    "version": 2,
+                    "decision": "APPROVED"
+                  }
+                },
+                "reject": {
+                  "summary": "Отклонить с указанием причины",
+                  "value": {
+                    "version": 0,
+                    "decision": "REJECTED",
+                    "rejectionReason": "Уточните место встречи."
+                  }
+                }
+              }
+            }
+          },
+          "description": "Решение администратора",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Комментарий с решением администратора и временем модерации",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentDto"
+                },
+                "examples": {
+                  "approved": {
+                    "summary": "Комментарий одобрен",
+                    "value": {
+                      "id": 42,
+                      "version": 3,
+                      "eventId": 15,
+                      "author": {
+                        "id": 3,
+                        "name": "Фёдоров Матвей"
+                      },
+                      "content": "Встречаемся у северного входа в парк.",
+                      "status": "APPROVED",
+                      "rejectionReason": null,
+                      "likes": 0,
+                      "createdOn": "2026-12-26 12:00:00",
+                      "editedOn": "2026-12-26 12:05:00",
+                      "moderatedOn": "2026-12-26 12:10:00"
+                    }
+                  },
+                  "rejected": {
+                    "summary": "Комментарий отклонён",
+                    "value": {
+                      "id": 42,
+                      "version": 1,
+                      "eventId": 15,
+                      "author": {
+                        "id": 3,
+                        "name": "Фёдоров Матвей"
+                      },
+                      "content": "Встречаемся у входа.",
+                      "status": "REJECTED",
+                      "rejectionReason": "Уточните место встречи.",
+                      "likes": 0,
+                      "createdOn": "2026-12-26 12:00:00",
+                      "editedOn": null,
+                      "moderatedOn": "2026-12-26 12:03:00"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Отсутствует или некорректна версия, неверно указаны идентификатор, решение или причина отклонения",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "example": {
+                  "status": "400 BAD_REQUEST",
+                  "reason": "Incorrectly made request.",
+                  "message": "Причина отклонения обязательна для статуса REJECTED",
+                  "timestamp": "2026-12-26 12:15:00"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/CommentNotFound"
+          },
+          "409": {
+            "description": "Версия устарела, комментарий уже прошёл модерацию либо изменён или удалён параллельным запросом",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "example": {
+                  "status": "409 CONFLICT",
+                  "reason": "Integrity constraint has been violated.",
+                  "message": "Comment version is outdated. Reload the comment before moderating.",
+                  "timestamp": "2026-12-26 12:15:00"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Одобрение или отклонение комментария",
+        "tags": [
+          "Admin: Комментарии"
+        ],
+        "security": []
       }
     },
     "/admin/compilations": {
@@ -1274,6 +1535,560 @@
         ]
       }
     },
+    "/events/{eventId}/comments": {
+      "get": {
+        "description": "В публичный список входят только комментарии со статусом APPROVED. Сначала возвращаются новые комментарии. При совпадении времени создания первым идёт комментарий с большим идентификатором. Если подходящих комментариев нет, возвращается пустой массив.",
+        "operationId": "getEventComments",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/eventId"
+          },
+          {
+            "$ref": "#/components/parameters/commentsFrom"
+          },
+          {
+            "$ref": "#/components/parameters/commentsSize"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CommentDto"
+                  }
+                },
+                "example": [
+                  {
+                    "id": 42,
+                    "version": 3,
+                    "eventId": 15,
+                    "author": {
+                      "id": 3,
+                      "name": "Фёдоров Матвей"
+                    },
+                    "content": "Встречаемся у северного входа в парк.",
+                    "status": "APPROVED",
+                    "rejectionReason": null,
+                    "likes": 1,
+                    "createdOn": "2026-12-26 12:00:00",
+                    "editedOn": "2026-12-26 12:05:00",
+                    "moderatedOn": "2026-12-26 12:10:00"
+                  }
+                ]
+              }
+            },
+            "description": "Одобренные комментарии к событию"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidCommentPagination"
+          },
+          "404": {
+            "description": "Событие не найдено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "example": {
+                  "status": "404 NOT_FOUND",
+                  "reason": "The required object was not found.",
+                  "message": "Event with id=15 was not found",
+                  "timestamp": "2026-12-26 12:15:00"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Получение одобренных комментариев к событию",
+        "tags": [
+          "Public: Комментарии"
+        ],
+        "security": []
+      }
+    },
+    "/users/{userId}/comments": {
+      "get": {
+        "description": "Автор видит свои комментарии ко всем событиям, включая ожидающие модерации и отклонённые. Сначала возвращаются новые комментарии. При совпадении времени создания первым идёт комментарий с большим идентификатором. Если подходящих комментариев нет, возвращается пустой массив.",
+        "operationId": "getUserComments",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/userId"
+          },
+          {
+            "$ref": "#/components/parameters/commentsFrom"
+          },
+          {
+            "$ref": "#/components/parameters/commentsSize"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CommentDto"
+                  }
+                },
+                "example": [
+                  {
+                    "id": 42,
+                    "version": 1,
+                    "eventId": 15,
+                    "author": {
+                      "id": 3,
+                      "name": "Фёдоров Матвей"
+                    },
+                    "content": "Встречаемся у входа.",
+                    "status": "REJECTED",
+                    "rejectionReason": "Уточните место встречи.",
+                    "likes": 0,
+                    "createdOn": "2026-12-26 12:00:00",
+                    "editedOn": null,
+                    "moderatedOn": "2026-12-26 12:03:00"
+                  }
+                ]
+              }
+            },
+            "description": "Комментарии пользователя"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidCommentPagination"
+          },
+          "404": {
+            "description": "Пользователь не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "example": {
+                  "status": "404 NOT_FOUND",
+                  "reason": "The required object was not found.",
+                  "message": "User with id=3 was not found",
+                  "timestamp": "2026-12-26 12:15:00"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Получение собственных комментариев",
+        "tags": [
+          "Private: Комментарии"
+        ],
+        "security": []
+      },
+      "post": {
+        "description": "Комментировать можно только опубликованные события. Новый комментарий получает статус PENDING и появляется в публичном списке после одобрения.",
+        "operationId": "addComment",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/userId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewCommentDto"
+              }
+            }
+          },
+          "description": "Событие и текст комментария",
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentDto"
+                },
+                "example": {
+                  "id": 42,
+                  "version": 0,
+                  "eventId": 15,
+                  "author": {
+                    "id": 3,
+                    "name": "Фёдоров Матвей"
+                  },
+                  "content": "Встречаемся у входа.",
+                  "status": "PENDING",
+                  "rejectionReason": null,
+                  "likes": 0,
+                  "createdOn": "2026-12-26 12:00:00",
+                  "editedOn": null,
+                  "moderatedOn": null
+                }
+              }
+            },
+            "description": "Комментарий создан и ожидает модерации"
+          },
+          "400": {
+            "description": "Некорректный идентификатор или содержимое запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "example": {
+                  "status": "400 BAD_REQUEST",
+                  "reason": "Incorrectly made request.",
+                  "message": "eventId: must be greater than 0",
+                  "timestamp": "2026-12-26 12:15:00"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Пользователь или событие не найдено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "example": {
+                  "status": "404 NOT_FOUND",
+                  "reason": "The required object was not found.",
+                  "message": "Event with id=15 was not found",
+                  "timestamp": "2026-12-26 12:15:00"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Событие не опубликовано",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "example": {
+                  "status": "409 CONFLICT",
+                  "reason": "Integrity constraint has been violated.",
+                  "message": "Event with id=15 is not published",
+                  "timestamp": "2026-12-26 12:15:00"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Добавление комментария к событию",
+        "tags": [
+          "Private: Комментарии"
+        ],
+        "security": []
+      }
+    },
+    "/users/{userId}/comments/{commentId}": {
+      "delete": {
+        "description": "Автор может удалить свой комментарий в любом статусе.",
+        "operationId": "deleteComment",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/userId"
+          },
+          {
+            "$ref": "#/components/parameters/commentId"
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/components/responses/CommentDeleted"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidCommentId"
+          },
+          "403": {
+            "$ref": "#/components/responses/NotCommentAuthor"
+          },
+          "404": {
+            "$ref": "#/components/responses/CommentNotFound"
+          },
+          "409": {
+            "description": "Во время выполнения запроса комментарий был изменён или удалён",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "example": {
+                  "status": "409 CONFLICT",
+                  "reason": "Integrity constraint has been violated.",
+                  "message": "The resource was modified or deleted by another request. Reload it and try again.",
+                  "timestamp": "2026-12-26 12:15:00"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Удаление собственного комментария",
+        "tags": [
+          "Private: Комментарии"
+        ],
+        "security": []
+      },
+      "patch": {
+        "description": "Автор может изменить текст в любом статусе. После правки статус возвращается к PENDING, дата модерации и причина отклонения сбрасываются. Лайки сохраняются.",
+        "operationId": "updateComment",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/userId"
+          },
+          {
+            "$ref": "#/components/parameters/commentId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCommentRequest"
+              }
+            }
+          },
+          "description": "Новый текст комментария",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentDto"
+                },
+                "example": {
+                  "id": 42,
+                  "version": 2,
+                  "eventId": 15,
+                  "author": {
+                    "id": 3,
+                    "name": "Фёдоров Матвей"
+                  },
+                  "content": "Встречаемся у северного входа в парк.",
+                  "status": "PENDING",
+                  "rejectionReason": null,
+                  "likes": 0,
+                  "createdOn": "2026-12-26 12:00:00",
+                  "editedOn": "2026-12-26 12:05:00",
+                  "moderatedOn": null
+                }
+              }
+            },
+            "description": "Комментарий изменён и ожидает повторной модерации"
+          },
+          "400": {
+            "description": "Некорректный идентификатор или текст комментария",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "example": {
+                  "status": "400 BAD_REQUEST",
+                  "reason": "Incorrectly made request.",
+                  "message": "content: must not be blank",
+                  "timestamp": "2026-12-26 12:15:00"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/NotCommentAuthor"
+          },
+          "404": {
+            "$ref": "#/components/responses/CommentNotFound"
+          },
+          "409": {
+            "description": "Во время выполнения запроса комментарий был изменён или удалён",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "example": {
+                  "status": "409 CONFLICT",
+                  "reason": "Integrity constraint has been violated.",
+                  "message": "The resource was modified or deleted by another request. Reload it and try again.",
+                  "timestamp": "2026-12-26 12:15:00"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Редактирование собственного комментария",
+        "tags": [
+          "Private: Комментарии"
+        ],
+        "security": []
+      }
+    },
+    "/users/{userId}/comments/{commentId}/likes": {
+      "delete": {
+        "description": "Пользователь может снять свой лайк только с одобренного комментария. После правки нужно дождаться повторного одобрения.",
+        "operationId": "unlikeComment",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/userId"
+          },
+          {
+            "$ref": "#/components/parameters/commentId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentDto"
+                },
+                "example": {
+                  "id": 42,
+                  "version": 3,
+                  "eventId": 15,
+                  "author": {
+                    "id": 3,
+                    "name": "Фёдоров Матвей"
+                  },
+                  "content": "Встречаемся у северного входа в парк.",
+                  "status": "APPROVED",
+                  "rejectionReason": null,
+                  "likes": 0,
+                  "createdOn": "2026-12-26 12:00:00",
+                  "editedOn": "2026-12-26 12:05:00",
+                  "moderatedOn": "2026-12-26 12:10:00"
+                }
+              }
+            },
+            "description": "Лайк снят. Возвращён комментарий с обновлённым количеством лайков."
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidCommentId"
+          },
+          "404": {
+            "description": "Комментарий или лайк этого пользователя не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "example": {
+                  "status": "404 NOT_FOUND",
+                  "reason": "The required object was not found.",
+                  "message": "Like of user with id=7 for comment with id=42 was not found",
+                  "timestamp": "2026-12-26 12:15:00"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Комментарий не одобрен",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "example": {
+                  "status": "409 CONFLICT",
+                  "reason": "Integrity constraint has been violated.",
+                  "message": "Comment with id=42 is not approved",
+                  "timestamp": "2026-12-26 12:15:00"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Снятие лайка с комментария",
+        "tags": [
+          "Private: Комментарии"
+        ],
+        "security": []
+      },
+      "post": {
+        "description": "Пользователь может поставить один лайк каждому одобренному комментарию.",
+        "operationId": "likeComment",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/userId"
+          },
+          {
+            "$ref": "#/components/parameters/commentId"
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentDto"
+                },
+                "example": {
+                  "id": 42,
+                  "version": 3,
+                  "eventId": 15,
+                  "author": {
+                    "id": 3,
+                    "name": "Фёдоров Матвей"
+                  },
+                  "content": "Встречаемся у северного входа в парк.",
+                  "status": "APPROVED",
+                  "rejectionReason": null,
+                  "likes": 1,
+                  "createdOn": "2026-12-26 12:00:00",
+                  "editedOn": "2026-12-26 12:05:00",
+                  "moderatedOn": "2026-12-26 12:10:00"
+                }
+              }
+            },
+            "description": "Лайк добавлен. Возвращён комментарий с обновлённым количеством лайков."
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidCommentId"
+          },
+          "404": {
+            "description": "Комментарий или пользователь не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "example": {
+                  "status": "404 NOT_FOUND",
+                  "reason": "The required object was not found.",
+                  "message": "User with id=7 was not found",
+                  "timestamp": "2026-12-26 12:15:00"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Комментарий не одобрен или пользователь уже поставил лайк",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "example": {
+                  "status": "409 CONFLICT",
+                  "reason": "Integrity constraint has been violated.",
+                  "message": "User with id=7 has already liked comment with id=42",
+                  "timestamp": "2026-12-26 12:15:00"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Добавление лайка к комментарию",
+        "tags": [
+          "Private: Комментарии"
+        ],
+        "security": []
+      }
+    },
     "/users/{userId}/events": {
       "get": {
         "description": "В случае, если по заданным фильтрам не найдено ни одного события, возвращает пустой список",
@@ -2116,6 +2931,188 @@
         },
         "description": "Категория"
       },
+      "CommentDto": {
+        "required": [
+          "id",
+          "version",
+          "eventId",
+          "author",
+          "content",
+          "status",
+          "rejectionReason",
+          "likes",
+          "createdOn",
+          "editedOn",
+          "moderatedOn"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Идентификатор комментария",
+            "format": "int64",
+            "example": 42
+          },
+          "version": {
+            "type": "integer",
+            "description": "Версия комментария. Начинается с 0 и увеличивается после каждой правки или решения модератора. Лайки версию не меняют.",
+            "format": "int64",
+            "example": 3,
+            "minimum": 0
+          },
+          "eventId": {
+            "type": "integer",
+            "description": "Идентификатор события",
+            "format": "int64",
+            "example": 15
+          },
+          "author": {
+            "$ref": "#/components/schemas/UserShortDto"
+          },
+          "content": {
+            "type": "string",
+            "description": "Текст комментария. Должен содержать хотя бы один непробельный символ.",
+            "example": "Встречаемся у северного входа в парк.",
+            "minLength": 1,
+            "maxLength": 2000,
+            "pattern": "\\S"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CommentStatus"
+          },
+          "rejectionReason": {
+            "type": "string",
+            "description": "Причина отклонения. Заполнена только в статусе REJECTED.",
+            "example": "Уточните место встречи.",
+            "maxLength": 500,
+            "nullable": true
+          },
+          "likes": {
+            "type": "integer",
+            "description": "Количество лайков на момент подсчёта. Параллельные незавершённые операции в него не входят.",
+            "format": "int64",
+            "example": 1,
+            "minimum": 0
+          },
+          "createdOn": {
+            "type": "string",
+            "description": "Дата и время создания. Формат yyyy-MM-dd HH:mm:ss.",
+            "example": "2026-12-26 12:00:00",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$"
+          },
+          "editedOn": {
+            "type": "string",
+            "description": "Дата и время последнего редактирования. До первой правки значение равно null. Формат yyyy-MM-dd HH:mm:ss.",
+            "example": "2026-12-26 12:05:00",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$",
+            "nullable": true
+          },
+          "moderatedOn": {
+            "type": "string",
+            "description": "Дата и время решения по текущей редакции. В статусе PENDING значение равно null. Формат yyyy-MM-dd HH:mm:ss.",
+            "example": "2026-12-26 12:10:00",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$",
+            "nullable": true
+          }
+        },
+        "description": "Комментарий к событию",
+        "example": {
+          "id": 42,
+          "version": 3,
+          "eventId": 15,
+          "author": {
+            "id": 3,
+            "name": "Фёдоров Матвей"
+          },
+          "content": "Встречаемся у северного входа в парк.",
+          "status": "APPROVED",
+          "rejectionReason": null,
+          "likes": 1,
+          "createdOn": "2026-12-26 12:00:00",
+          "editedOn": "2026-12-26 12:05:00",
+          "moderatedOn": "2026-12-26 12:10:00"
+        }
+      },
+      "CommentModerationDecision": {
+        "type": "string",
+        "description": "Решение администратора. APPROVED — одобрить, REJECTED — отклонить.",
+        "example": "APPROVED",
+        "enum": [
+          "APPROVED",
+          "REJECTED"
+        ]
+      },
+      "CommentModerationRequest": {
+        "required": [
+          "version",
+          "decision"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "description": "Версия просмотренного комментария из GET /admin/comments.",
+            "format": "int64",
+            "example": 2,
+            "minimum": 0
+          },
+          "decision": {
+            "$ref": "#/components/schemas/CommentModerationDecision"
+          },
+          "rejectionReason": {
+            "type": "string",
+            "description": "При отклонении укажите непустую причину. При одобрении причина не сохраняется.",
+            "example": "Уточните место встречи.",
+            "maxLength": 500,
+            "nullable": true
+          }
+        },
+        "description": "Решение по комментарию, ожидающему модерации.",
+        "oneOf": [
+          {
+            "title": "Одобрение",
+            "type": "object",
+            "properties": {
+              "decision": {
+                "type": "string",
+                "enum": [
+                  "APPROVED"
+                ]
+              }
+            }
+          },
+          {
+            "title": "Отклонение",
+            "type": "object",
+            "required": [
+              "rejectionReason"
+            ],
+            "properties": {
+              "decision": {
+                "type": "string",
+                "enum": [
+                  "REJECTED"
+                ]
+              },
+              "rejectionReason": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              }
+            }
+          }
+        ]
+      },
+      "CommentStatus": {
+        "type": "string",
+        "description": "Статус комментария. PENDING — ожидает модерации, APPROVED — одобрен, REJECTED — отклонён.",
+        "example": "APPROVED",
+        "enum": [
+          "PENDING",
+          "APPROVED",
+          "REJECTED"
+        ]
+      },
       "CompilationDto": {
         "required": [
           "id",
@@ -2461,6 +3458,35 @@
         },
         "description": "Данные для добавления новой категории"
       },
+      "NewCommentDto": {
+        "required": [
+          "eventId",
+          "content"
+        ],
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "integer",
+            "description": "Идентификатор опубликованного события",
+            "format": "int64",
+            "example": 15,
+            "minimum": 1
+          },
+          "content": {
+            "type": "string",
+            "description": "Текст комментария. Должен содержать хотя бы один непробельный символ.",
+            "example": "Встречаемся у северного входа в парк.",
+            "minLength": 1,
+            "maxLength": 2000,
+            "pattern": "\\S"
+          }
+        },
+        "description": "Данные для создания комментария",
+        "example": {
+          "eventId": 15,
+          "content": "Встречаемся у входа."
+        }
+      },
       "NewCompilationDto": {
         "required": [
           "title"
@@ -2623,6 +3649,23 @@
           }
         },
         "description": "Заявка на участие в событии"
+      },
+      "UpdateCommentRequest": {
+        "required": [
+          "content"
+        ],
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "Текст комментария. Должен содержать хотя бы один непробельный символ.",
+            "example": "Встречаемся у северного входа в парк.",
+            "minLength": 1,
+            "maxLength": 2000,
+            "pattern": "\\S"
+          }
+        },
+        "description": "Новый текст комментария. Автор и событие остаются прежними."
       },
       "UpdateCompilationRequest": {
         "type": "object",
@@ -2830,6 +3873,128 @@
           }
         },
         "description": "Пользователь (краткая информация)"
+      }
+    },
+    "parameters": {
+      "userId": {
+        "in": "path",
+        "name": "userId",
+        "description": "Идентификатор текущего пользователя",
+        "required": true,
+        "schema": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "example": 3
+      },
+      "eventId": {
+        "in": "path",
+        "name": "eventId",
+        "description": "Идентификатор события",
+        "required": true,
+        "schema": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "example": 15
+      },
+      "commentId": {
+        "in": "path",
+        "name": "commentId",
+        "description": "Идентификатор комментария",
+        "required": true,
+        "schema": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "example": 42
+      },
+      "commentsFrom": {
+        "in": "query",
+        "name": "from",
+        "description": "Количество комментариев, которые нужно пропустить",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "format": "int32",
+          "minimum": 0,
+          "default": 0
+        }
+      },
+      "commentsSize": {
+        "in": "query",
+        "name": "size",
+        "description": "Максимальное количество комментариев в ответе",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "format": "int32",
+          "minimum": 1,
+          "default": 10
+        }
+      }
+    },
+    "responses": {
+      "InvalidCommentId": {
+        "description": "Идентификатор в пути запроса должен быть целым числом.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
+      "InvalidCommentPagination": {
+        "description": "Некорректный идентификатор или параметры пагинации. Значение from должно быть неотрицательным, size — положительным.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            },
+            "example": {
+              "status": "400 BAD_REQUEST",
+              "reason": "Incorrectly made request.",
+              "message": "Параметр size должен быть больше нуля",
+              "timestamp": "2026-12-26 12:15:00"
+            }
+          }
+        }
+      },
+      "CommentNotFound": {
+        "description": "Комментарий не найден",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            },
+            "example": {
+              "status": "404 NOT_FOUND",
+              "reason": "The required object was not found.",
+              "message": "Comment with id=42 was not found",
+              "timestamp": "2026-12-26 12:15:00"
+            }
+          }
+        }
+      },
+      "NotCommentAuthor": {
+        "description": "Пользователь не является автором комментария",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            },
+            "example": {
+              "status": "403 FORBIDDEN",
+              "reason": "Access is denied.",
+              "message": "User with id=7 is not the author of comment with id=42",
+              "timestamp": "2026-12-26 12:15:00"
+            }
+          }
+        }
+      },
+      "CommentDeleted": {
+        "description": "Комментарий и все его лайки удалены. Тело ответа отсутствует."
       }
     }
   }
